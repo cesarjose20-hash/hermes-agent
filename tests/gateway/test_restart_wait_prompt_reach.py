@@ -148,7 +148,7 @@ async def test_restart_wait_serves_only_the_reads_that_open_the_parked_session()
                    'client': ('127.0.0.1', 1)}, receive, send)
         return sent[0]['status']
 
-    reads = ['/api/profiles/sessions/sidebar', '/api/profiles/sessions', '/api/sessions/s1',
+    reads = ['/api/profiles', '/api/profiles/sessions/sidebar', '/api/profiles/sessions', '/api/sessions/s1',
              '/api/sessions/s1/messages', '/api/sessions/s1/messages/around', '/api/sessions/s1/timeline',
              '/api/health', '/api/status']
     assert [await status('GET', path) for path in reads] == [200] * len(reads)
@@ -158,6 +158,27 @@ async def test_restart_wait_serves_only_the_reads_that_open_the_parked_session()
     del runner.session_runtime_descriptor['drain_reason']  # stop() began: nothing is served anymore
     assert await status('GET', '/api/profiles/sessions/sidebar') == 503
     assert reached == [('GET', path) for path in reads]
+
+
+@pytest.mark.asyncio
+async def test_gateway_not_ready_response_explains_retryable_drain():
+    """Clients can distinguish a temporary restart drain from missing inference setup."""
+    import json
+    from gateway.run_api import GatewayRuntimeAPI
+
+    runner = SimpleNamespace(_draining=True, _running=True,
+                             session_runtime_descriptor={'state': 'draining', 'drain_reason': 'restart_wait'})
+    api = GatewayRuntimeAPI(lambda *_: None, runner, SimpleNamespace(state=None))
+    sent = []
+
+    async def receive(): return {'type': 'http.request', 'body': b''}
+    async def send(message): sent.append(message)
+
+    await api({'type': 'http', 'method': 'GET', 'path': '/api/config', 'headers': [], 'query_string': b'',
+               'client': ('127.0.0.1', 1)}, receive, send)
+    body = json.loads(next(message['body'] for message in sent if message['type'] == 'http.response.body'))
+    assert next(message['status'] for message in sent if message['type'] == 'http.response.start') == 503
+    assert body == {'error': 'gateway_not_ready', 'state': 'draining', 'reason': 'restart_wait', 'retryable': True}
 
 
 @pytest.mark.asyncio

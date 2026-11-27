@@ -156,6 +156,15 @@ export function interpretRuntimeReadiness(
   const runtimeOk = typeof signals.runtime?.ok === 'boolean' ? Boolean(signals.runtime.ok) : undefined
   const failure = reportedFailure(signals, options, setupConfigured)
 
+  // A lifecycle refusal is an authoritative answer, not an unanswered model check.
+  // Keeping it as a transport fallback leaves the first-run chip on "checking" forever.
+  const lifecycleError = [signals.runtimeError, signals.setupError, signals.runtime?.error,
+    signals.runtime?.error_code].find(value => value && /\bruntime_draining\b/.test(value))
+  if (lifecycleError) {
+    return { checksDisagree: false, errorCode: 'runtime_draining', ready: false,
+      reason: lifecycleError, source: 'runtime_check' }
+  }
+
   // Route facts the check reported, carried through untouched so consumers
   // (free-tier chrome) don't have to re-issue setup.runtime_check. Left
   // undefined when the check said nothing — "absent" and "false" differ.
@@ -219,7 +228,7 @@ export function runtimeReadinessDisplay(status: RuntimeReadinessResult | null): 
   // Credentials exist but runtime resolution failed. Calling that "needs
   // setup" sends users back through onboarding for provider/quota failures
   // that setup cannot repair; the reason tooltip carries the specific cause.
-  return status.checksDisagree ? 'unavailable' : 'needs_setup'
+  return status.checksDisagree || status.errorCode === 'runtime_draining' ? 'unavailable' : 'needs_setup'
 }
 
 export async function evaluateRuntimeReadiness(

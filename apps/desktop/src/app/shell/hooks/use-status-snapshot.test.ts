@@ -16,6 +16,7 @@ import { $currentModel } from '@/store/session'
 import { deferred } from '../../../test/deferred'
 
 import { useStatusSnapshot } from './use-status-snapshot'
+import { runtimeReadinessDisplay } from '@/lib/runtime-readiness'
 
 vi.mock('@/hermes', () => ({
   getStatus: vi.fn()
@@ -406,6 +407,29 @@ describe('useStatusSnapshot', () => {
     expect(methods.filter(method => method === 'setup.runtime_check')).toHaveLength(0)
     expect(getStatus).toHaveBeenCalledTimes(3)
     expect(result.current.inferenceStatus).toMatchObject({ ready: true, source: 'runtime_check' })
+  })
+
+  it('shows restart-draining as unavailable and retries until the gateway is ready', async () => {
+    let draining = true
+    const requestGatewayMock = vi.fn(async (method: string) => {
+      if (draining) throw new Error('runtime_draining: restart_wait')
+      return (method === 'setup.runtime_check' ? { ok: true } : { provider_configured: true }) as never
+    })
+    const requestGateway = requestGatewayMock as unknown as GatewayRequester
+    const { result } = renderHook(() => useStatusSnapshot('open', requestGateway))
+    await flushAsync()
+
+    expect(result.current.inferenceStatus).toMatchObject({ errorCode: 'runtime_draining', ready: false })
+    expect(runtimeReadinessDisplay(result.current.inferenceStatus)).toBe('unavailable')
+
+    draining = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(result.current.inferenceStatus).toMatchObject({ ready: true, source: 'runtime_check' })
+    expect(requestGatewayMock.mock.calls.filter(([method]) => method === 'setup.runtime_check')).toHaveLength(2)
+
+    requestGatewayMock.mockClear()
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(requestGatewayMock.mock.calls.filter(([method]) => method === 'setup.runtime_check')).toHaveLength(0)
   })
 
   it('clears the "Local model unavailable" notice once the local server recovers', async () => {

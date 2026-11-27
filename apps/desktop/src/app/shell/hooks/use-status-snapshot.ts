@@ -60,7 +60,7 @@ export function useStatusSnapshot(
     const publishInferenceStatus = (next: RuntimeReadinessResult | null): void => {
       // A down local model server is not settled: it may be starting, so the tick keeps checking,
       // on a growing gap.
-      const localDown = next !== null && isLocalRuntimeUnavailable(next)
+      const localDown = next !== null && (isLocalRuntimeUnavailable(next) || next.errorCode === 'runtime_draining')
       readinessAnswered = next !== null && !localDown
 
       if (localDown) {

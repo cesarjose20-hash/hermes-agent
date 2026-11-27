@@ -3,6 +3,12 @@ import { describe, expect, it } from 'vitest'
 import { fetchRuntimeReadinessSignals, interpretRuntimeReadiness, runtimeReadinessDisplay } from './runtime-readiness'
 
 describe('interpretRuntimeReadiness', () => {
+  it('shows a restarting gateway as unavailable, never checking or missing credentials', () => {
+    const result = interpretRuntimeReadiness({ setup: null, setupError: 'runtime_draining',
+      runtime: null, runtimeError: 'runtime_draining: restart_wait' })
+    expect(result).toMatchObject({ ready: false, source: 'runtime_check', errorCode: 'runtime_draining' })
+    expect(runtimeReadinessDisplay(result)).toBe('unavailable')
+  })
   it('prefers runtime_check when both signals exist', () => {
     const result = interpretRuntimeReadiness({
       setup: { provider_configured: false },

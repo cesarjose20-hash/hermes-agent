@@ -393,7 +393,9 @@ class GatewayRuntimeAPI:
                 await send({'type': 'websocket.close', 'code': 1013})
             else:
                 from starlette.responses import JSONResponse
-                await JSONResponse({'error': 'gateway_not_ready', 'state': descriptor['state']},
+                state = 'draining' if self.runner._draining else descriptor['state']
+                await JSONResponse({'error': 'gateway_not_ready', 'state': state,
+                                    'reason': descriptor.get('drain_reason'), 'retryable': True},
                                    status_code=503)(scope, receive, send)
             return
         # Capture before Uvicorn's proxy middleware rewrites scope.client (native grants, both kinds).
